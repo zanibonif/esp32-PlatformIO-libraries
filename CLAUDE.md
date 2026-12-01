@@ -50,6 +50,10 @@ Per i pattern di interazione tra librerie (ordine di init, WiFi come driver, cat
 
 ## Convenzioni di codice
 
+### Lingua
+
+**Tutto il codice è in inglese**: identificatori, commenti e messaggi di log. La documentazione (`README.md`, questo file, `CHANGELOG.md`) resta in italiano. Le librerie scritte prima di questa regola hanno ancora commenti e log in italiano: si traducono quando le si tocca.
+
 ### Naming
 
 - **NIENTE abbreviazioni né troncamenti di parole — REGOLA FORTE, senza eccezioni.** Ogni identificatore (classe, metodo, parametro, variabile, membro, struct, enum) è fatto di **parole intere**. Prima di scrivere un nome, rileggilo e chiediti "è una parola intera?"; se è un troncamento, estendilo. Sbagliato → giusto: `pot`→`potenziometro`, `Stat`→`Statistic`/`CurrentStatistics`, `Cfg`/`Config`→`Configuration`, `Idx`→`Index`, `Val`→`Value`, `Btn`→`Button`, `Msg`→`Message`, `Num`→`Count`, `Addr`→`Address`, `Buf`→`Buffer`, `Freq`→`Frequency`, `Res`→`Resolution`. **Eccezioni ammesse** (NON vanno estese): acronimi tecnici standard in maiuscolo — `PWM`, `ADC`, `GPIO`, `USB`, `NTP`, `RMS`, `RSD`, `CSV`, `RTC`, `MQTT`, `OTA`; le forme brevi convenzionali `Init`, `Temp`, `min`, `max`, `count`; e i simboli di unità come suffisso (`Ms` = millisecondi). Tutto il resto per esteso.
@@ -147,6 +151,26 @@ bool Timeout = (Timer == ZERO_TIME);
 
 Per aspettare N ms: `Timer = N`. Il `_ClockTime` è il periodo con cui `Loop()` viene chiamato dal DMPOScheduler.
 
+### Define: il meno possibile
+
+Un valore che appartiene a una sola libreria (indirizzo I2C fisso, intervallo di sondaggio, tempi di attesa, ritardi di default) va come **valore iniziale del membro privato** che lo usa, non in una `#define`:
+
+```cpp
+// NO
+#define DS3231_RTC_PROBE_INTERVAL 1000   // ms
+unsigned long _ProbeTimer = 0;
+
+// SI
+unsigned long _ProbeInterval = 1000;     // ms fra due sondaggi a modulo assente
+unsigned long _ProbeTimer    = 0;
+```
+
+Perché: il valore sta accanto al membro che lo usa e al suo commento, ha un tipo, non finisce nello spazio dei nomi globale di chi include l'header, e se un giorno va reso configurabile basta aggiungere un setter. Le mappe di registri e i bit di un chip vanno in `enum` privati della classe (esempio: `RV3032_RtcHandler`).
+
+Le `#define` restano solo dove servono davvero:
+- valori da sovrascrivere con i `build_flags`, protetti da `#ifndef` (es. `LOGGER_FILE_SEPARATOR`);
+- costanti condivise fra più librerie (es. `ZERO_TIME` in `System`).
+
 ### Architettura: Loop() vs task interni
 
 Le librerie **non** creano task FreeRTOS in autonomia. Espongono:
@@ -154,6 +178,39 @@ Le librerie **non** creano task FreeRTOS in autonomia. Espongono:
 - `Update(valore)` per aggiornamenti event-driven
 
 Questi metodi vengono agganciati al DMPOScheduler dal codice applicativo.
+
+### Un solo return, in fondo alla funzione
+
+Niente `return` in mezzo alle funzioni: ogni funzione ha **un'uscita sola**, l'ultima istruzione. L'esito si accumula in una variabile e i rami si esprimono con `if`/`else if`/`else`; una sequenza di transazioni che deve fermarsi al primo errore si scrive con `&&`, che valuta in ordine e si ferma da solo.
+
+```cpp
+// NO
+bool MyDriver::_Configure () {
+    uint8_t Value;
+    if (!_ReadRegister(REGISTER_CONTROL, Value)) return false;
+    if (Value & BUSY) return true;
+    if (!_WriteRegister(REGISTER_COMMAND, START)) return false;
+    _State = MY_DRIVER_RUNNING;
+    return true;
+}
+
+// SI
+bool MyDriver::_Configure () {
+    uint8_t Value         = 0;
+    bool    TransactionOk = _ReadRegister(REGISTER_CONTROL, Value);
+
+    if (TransactionOk && !(Value & BUSY)) {
+        TransactionOk = _WriteRegister(REGISTER_COMMAND, START);
+        if (TransactionOk) _State = MY_DRIVER_RUNNING;
+    }
+
+    return TransactionOk;
+}
+```
+
+Anche gli `switch` che restituiscono un valore (es. `GetStateText()`) assegnano una variabile in ogni `case` e la restituiscono dopo lo `switch`.
+
+**Unica eccezione:** la guardia d'ingresso di `Enable()`/`Disable()` descritta sotto (`if (_Enabled) return;`), che è la prima riga della funzione e non un'uscita a metà.
 
 ### Enable/Disable idempotenti
 
@@ -263,6 +320,32 @@ Scheduler.AddFunction(MyTask.ID, []() { MyLib.Loop(); }); // espone un dettaglio
 Regola: se un metodo deve riferirsi a un elemento già registrato, riceve la **stessa struct** usata per la registrazione. L'eccezione sono i metodi di controllo runtime (`EnableTask`, `DisableTask`) che operano per nome stringa o sono chiamati da contesti dove la struct non è disponibile.
 
 ---
+
+## Commit
+
+- **In inglese.**
+- **Il titolo comincia con il tipo**, seguito dall'area toccata:
+
+| Tipo | Quando |
+|---|---|
+| `FEATURES:` | aggiunta o modifica di funzionalità |
+| `BUGFIX:` | correzione di un difetto |
+| `DOC:` | solo documentazione (README, CLAUDE.md, CHANGELOG, commenti) |
+
+- Un commit può toccare più tipi: **vale quello più rilevante** (una funzione nuova con il suo README è `FEATURES:`, non `DOC:`).
+- **Un commit per argomento.** Se il lavoro tocca più argomenti, si divide in più commit, ordinati in modo che ognuno stia in piedi da solo: prima le dipendenze, poi chi le usa.
+- **Subject e description sempre compilati, tutti e due.** Il subject è il titolo; dopo una riga vuota, la description spiega in qualche riga il **perché** (il cosa si legge già nel diff) e le conseguenze per chi usa la libreria, se ce ne sono.
+
+- **Attribuzione senza mail.** Se il commit è scritto con Claude, l'ultima riga è `Co-Authored-By: Claude Opus 5.5`, **senza** l'indirizzo email fra `< >`.
+
+```
+FEATURES: I2cBusHandler - add GetWirePort()
+
+Drivers that talk to Wire directly need the same port the bus Loop()
+initialized; the pointer was private.
+
+Co-Authored-By: Claude Opus 5.5
+```
 
 ## Librerie esterne utilizzate
 
