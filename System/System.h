@@ -59,6 +59,15 @@ uint8_t      GetMaximumLedcResolution (unsigned int FrequencyHz);
 unsigned int GetLedcTimerFrequency (uint8_t Pin);
 
 // ----------------------------
+//    Subtraction timers
+// ----------------------------
+
+// Decreases the timer by one Loop period, stopping at ZERO_TIME (see "Pattern
+// Timer" in CLAUDE.md). Call it once per cycle, at the top of the Loop; the timer
+// has expired when it equals ZERO_TIME. To wait N ms: Timer = N.
+void DecreaseTimer (unsigned long& Timer, unsigned long ClockTime);
+
+// ----------------------------
 //    Safe arithmetic
 // ----------------------------
 

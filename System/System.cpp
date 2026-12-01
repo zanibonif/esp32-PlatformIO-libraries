@@ -120,3 +120,9 @@ void SafeDecrement (int& Value, int Step)                    { if (Value < INT_M
 void SafeDecrement (unsigned int& Value, unsigned int Step)  { if (Value < Step)             Value = 0;         else Value -= Step; }
 void SafeDecrement (long& Value, long Step)                  { if (Value < LONG_MIN  + Step) Value = LONG_MIN;  else Value -= Step; }
 void SafeDecrement (unsigned long& Value, unsigned long Step){ if (Value < Step)             Value = 0;         else Value -= Step; }
+
+// --- Subtraction timers ---
+
+void DecreaseTimer (unsigned long& Timer, unsigned long ClockTime) {
+    SafeDecrement(Timer, ClockTime);
+}

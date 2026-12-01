@@ -138,16 +138,14 @@ Non usare mai `Logger.Log(...)` direttamente — il riferimento alias `Logger` p
 
 ### Pattern Timer (no millis)
 
-Mai usare `millis()`. I timer si implementano per sottrazione del `_ClockTime`:
+Mai usare `millis()`. I timer si implementano per sottrazione del `_ClockTime`, con `DecreaseTimer()` di `System` chiamata una volta per ciclo in testa alla `Loop()`:
 
 ```cpp
-if (Timer > _ClockTime) {
-    Timer = Timer - _ClockTime;
-} else {
-    Timer = ZERO_TIME;
-}
+DecreaseTimer(Timer, _ClockTime);   // sottrae _ClockTime e si ferma a ZERO_TIME
 bool Timeout = (Timer == ZERO_TIME);
 ```
+
+Non riscrivere a mano l'`if (Timer > _ClockTime) ... else Timer = ZERO_TIME;`: è la stessa cosa, ripetuta in ogni libreria. Le librerie più vecchie lo fanno ancora e vanno convertite quando le si tocca.
 
 Per aspettare N ms: `Timer = N`. Il `_ClockTime` è il periodo con cui `Loop()` viene chiamato dal DMPOScheduler.
 
