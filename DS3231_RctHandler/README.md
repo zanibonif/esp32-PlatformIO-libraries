@@ -9,7 +9,7 @@ Si appoggia a **`I2cBusHandler`** per l'inizializzazione del bus e il mutex, ma 
 | Stato | Come viene rilevata la presenza |
 |---|---|
 | **presente** | dall'esito delle letture vere, senza aggiungere traffico sul bus |
-| **assente** | sondando l'indirizzo ogni `DS3231_RTC_PROBE_INTERVAL` (1 s), per accorgersi che è tornato |
+| **assente** | sondando l'indirizzo ogni secondo (`_ProbeInterval`), per accorgersi che è tornato |
 
 I due rami si escludono, quindi sondaggio e transazioni **non si sovrappongono mai**. Non è un dettaglio estetico: dall'ESP-IDF 5.4 sono due API diverse del driver `i2c_master` (`i2c_master_probe()` sull'handle del bus contro `i2c_master_transmit_receive()` su quello del dispositivo) e non vanno alternate sullo stesso indirizzo.
 
@@ -48,6 +48,12 @@ Rtc.SetUnavailableCallback([]() { LOG(WARNING, "Main", "DS3231 non disponibile")
 Rtc.SetDateTime(2025, 1, 15, 10, 30, 0);   // Anno, Mese, Giorno, Ore, Min, Sec
 ```
 
+`SetDateTime()` **non tocca il bus**: deposita una richiesta che la `Loop()` esegue al ciclo
+successivo, nello stesso task delle letture. Si può quindi chiamare da qualunque task (callback
+NTP, console) senza contendere il bus. Il prezzo è un ritardo di al massimo un periodo della
+`Loop()` sull'ora scritta (100 ms col task lento). La richiesta viene rifiutata, con un WARNING,
+se il modulo non è disponibile o la data non è valida.
+
 `SetClockTime()` deve corrispondere al periodo del task che ospita `Rtc.Loop()`: i ritardi del segnale e l'intervallo di sondaggio si scalano su quello, non su `millis()`.
 
 ## Wiring con DMPOScheduler
@@ -85,7 +91,8 @@ Logger.SetDateTimeProvider(&Rtc);
 Rtc.Enable();
 Rtc.Disable();
 bool Active    = Rtc.IsEnabled();
-bool Connected = Rtc.IsAvailable();   // disponibilità sul bus (via I2cBus)
+bool Connected = Rtc.IsAvailable();   // disponibilità sul bus
+bool Valid     = Rtc.IsTimeValid();   // in cache c'è un'ora valida (stessa domanda di RV3032_RtcHandler)
 ```
 
 ## Dipendenze
@@ -98,4 +105,4 @@ bool Connected = Rtc.IsAvailable();   // disponibilità sul bus (via I2cBus)
 ## Note
 
 - Il chip DS3231 mantiene l'orario anche senza alimentazione grazie alla batteria a bottone CR2032.
-- L'indirizzo I2C è fisso (0x68, `DS3231_RTC_I2C_ADDRESS`) e non configurabile via software.
+- L'indirizzo I2C è fisso (0x68, membro `_I2cAddress`) e non configurabile via software.

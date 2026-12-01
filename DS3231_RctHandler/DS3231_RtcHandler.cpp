@@ -9,7 +9,7 @@ DS3231_RtcHandler& Rtc = DS3231_RtcHandler::GetInstance();
 DS3231_RtcHandler::DS3231_RtcHandler () {
     _PresenceSignal.SetName("DS3231 (0x68) available ");
     _PresenceSignal.SetClockTime(_ClockTime);
-    _PresenceSignal.SetActivationDelay(DS3231_RTC_DEFAULT_AVAILABLE_DELAY);
+    _PresenceSignal.SetActivationDelay(_AvailableDelay);
     _PresenceSignal.SetDeactivationDelay(0);
     _PresenceSignal.Enable();
     LOG(INFO, _LogName, "Instance created");
@@ -20,26 +20,6 @@ DS3231_RtcHandler::DS3231_RtcHandler () {
 void DS3231_RtcHandler::SetClockTime (unsigned long ClockTime) {
     _ClockTime = ClockTime;
     _PresenceSignal.SetClockTime(_ClockTime);
-}
-
-void DS3231_RtcHandler::SetDateTime (uint16_t Year, uint8_t Month, uint8_t Day, uint8_t Hour, uint8_t Minute, uint8_t Second) {
-    if (!_Enabled || !_Initialized || !IsAvailable()) {
-        LOG(WARNING, _LogName, "SetDateTime ignored: RTC not available");
-        return;
-    }
-
-    DateTime Dt(Year, Month, Day, Hour, Minute, Second);
-
-    if (!I2cBus.TakeBus()) {
-        LOG(ERROR, _LogName, "SetDateTime failed: I2C bus busy");
-        return;
-    }
-    _Rtc.adjust(Dt);
-    I2cBus.GiveBus();
-
-    char Buffer[32];
-    snprintf(Buffer, sizeof(Buffer), "%02u/%02u/%04u %02u:%02u:%02u", Day, Month, Year, Hour, Minute, Second);
-    LOG(INFO, _LogName, "RTC time set to " + String(Buffer));
 }
 
 void DS3231_RtcHandler::SetAvailableDelay (unsigned long Delay) {
@@ -80,6 +60,31 @@ bool DS3231_RtcHandler::IsEnabled () const {
 
 bool DS3231_RtcHandler::IsAvailable () const {
     return _PresenceSignal.GetFilteredSignal();
+}
+
+bool DS3231_RtcHandler::IsTimeValid () const {
+    return _Enabled && _CachedEpoch != 0;
+}
+
+// Only stores the request: the write happens in the Loop, in the same task as the
+// readings, so all the traffic towards the module goes through a single point.
+// Cost: the time is written at the next cycle, i.e. at most one Loop period late.
+void DS3231_RtcHandler::SetDateTime (uint16_t Year, uint8_t Month, uint8_t Day, uint8_t Hour, uint8_t Minute, uint8_t Second) {
+    if (!_Enabled || !IsAvailable()) {
+        LOG(WARNING, _LogName, "SetDateTime ignored: RTC not available");
+        return;
+    }
+
+    DateTime Requested(Year, Month, Day, Hour, Minute, Second);
+    if (!Requested.isValid()) {
+        LOG(WARNING, _LogName, "SetDateTime ignored: invalid date/time");
+        return;
+    }
+
+    taskENTER_CRITICAL(&_RequestLock);
+    _RequestedEpoch  = Requested.unixtime();
+    _DateTimeRequest = true;
+    taskEXIT_CRITICAL(&_RequestLock);
 }
 
 // --- Metodi principali ---
@@ -127,6 +132,7 @@ void DS3231_RtcHandler::Loop () {
     if (_PresenceSignal.GetFilteredSignal()) {
         // Modulo presente: la disponibilita' si deduce dall'esito delle transazioni
         // vere, senza aggiungere traffico sul bus. Niente sondaggi in questo ramo.
+        if (_Initialized) _WriteRequestedTime();
         TransactionOk = _Initialized ? _ReadDateTime() : _InitializeChip();
     } else {
         // Modulo assente: si sonda a intervalli per accorgersi che e' tornato. Fra un
@@ -138,8 +144,8 @@ void DS3231_RtcHandler::Loop () {
         if (_ProbeTimer > _ClockTime) {
             _ProbeTimer = _ProbeTimer - _ClockTime;
         } else {
-            _ProbeTimer  = DS3231_RTC_PROBE_INTERVAL;
-            _LastProbeOk = I2cBus.Probe(DS3231_RTC_I2C_ADDRESS);
+            _ProbeTimer  = _ProbeInterval;
+            _LastProbeOk = I2cBus.Probe(_I2cAddress);
         }
         TransactionOk = _LastProbeOk;
     }
@@ -178,4 +184,22 @@ bool DS3231_RtcHandler::_ReadDateTime () {
     bool Valid   = Now.isValid();
     _CachedEpoch = Valid ? Now.unixtime() : 0;
     return Valid;
+}
+
+void DS3231_RtcHandler::_WriteRequestedTime () {
+    if (!_DateTimeRequest) return;
+    if (!I2cBus.TakeBus()) return;   // bus busy: the request stays pending
+
+    taskENTER_CRITICAL(&_RequestLock);
+    uint32_t Epoch   = _RequestedEpoch;
+    _DateTimeRequest = false;
+    taskEXIT_CRITICAL(&_RequestLock);
+
+    DateTime Requested(Epoch);
+    _Rtc.adjust(Requested);
+    I2cBus.GiveBus();
+
+    char Buffer[32];
+    snprintf(Buffer, sizeof(Buffer), "%02u/%02u/%04u %02u:%02u:%02u", Requested.day(), Requested.month(), Requested.year(), Requested.hour(), Requested.minute(), Requested.second());
+    LOG(INFO, _LogName, "RTC time set to " + String(Buffer));
 }

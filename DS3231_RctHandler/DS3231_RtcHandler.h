@@ -1,25 +1,26 @@
 #pragma once
 
-// Lettura/scrittura dell'RTC hardware DS3231 via I2C. Implementa DateTimeProvider.
-// Si appoggia a I2cBusHandler per l'inizializzazione del bus e il mutex, ma la
-// disponibilita' del modulo se la gestisce da solo:
+// Read/write access to the DS3231 hardware RTC over I2C. Implements
+// DateTimeProvider. Relies on I2cBusHandler for bus initialization and the mutex,
+// but handles the module availability by itself:
 //
-//   modulo presente -> la presenza si deduce dall'esito delle letture vere, senza
-//                      traffico aggiuntivo sul bus;
-//   modulo assente  -> si sonda l'indirizzo a intervalli (DS3231_RTC_PROBE_INTERVAL)
-//                      per accorgersi che e' tornato.
+//   module present -> presence is inferred from the outcome of the real readings,
+//                     with no extra traffic on the bus;
+//   module absent  -> the address is probed at intervals (_ProbeInterval) to
+//                     notice when it comes back.
 //
-// I due rami si escludono, quindi sondaggio e transazioni non si sovrappongono mai:
-// sul driver I2C dell'IDF 5.4+ sono due API diverse (i2c_master_probe sull'handle
-// del bus contro i2c_master_transmit_receive su quello del dispositivo) e non vanno
-// alternate sullo stesso indirizzo.
+// The two branches exclude each other, so probes and transactions never overlap:
+// on the IDF 5.4+ I2C driver they are two different APIs (i2c_master_probe on the
+// bus handle versus i2c_master_transmit_receive on the device handle) and must not
+// be alternated on the same address.
 //
-// L'esito grezzo passa per un DigitalSignalHandler, che filtra con ritardi di
-// attivazione e disattivazione ed espone le callback sui fronti.
+// The raw outcome goes through a DigitalSignalHandler, which filters it with
+// activation and deactivation delays and exposes edge callbacks.
 //
-// La transazione I2C avviene SOLO nella Loop() (task lento), che tiene in cache
-// l'epoch dell'ultima lettura valida: GetDateTime/GetFormattedTime leggono la cache
-// e non sono mai bloccanti per il chiamante.
+// I2C transactions happen ONLY inside Loop() (slow task). The reading keeps the
+// epoch of the last valid reading in a cache: GetDateTime/GetFormattedTime read the
+// cache and never block. SetDateTime does not touch the bus either: it stores a
+// request that the Loop carries out at the next cycle.
 
 #include <Arduino.h>
 #include <RTClib.h>
@@ -28,55 +29,62 @@
 #include "DigitalSignalHandler.h"
 #include "I2cBusHandler.h"
 
-#define DS3231_RTC_I2C_ADDRESS            0x68
-#define DS3231_RTC_DEFAULT_AVAILABLE_DELAY 250   // ms
-#define DS3231_RTC_PROBE_INTERVAL         1000   // ms fra due sondaggi a modulo assente
-
 class DS3231_RtcHandler : public DateTimeProvider {
 public:
     static DS3231_RtcHandler& GetInstance ();
     DS3231_RtcHandler (const DS3231_RtcHandler&)            = delete;
     DS3231_RtcHandler& operator= (const DS3231_RtcHandler&) = delete;
 
-    // Configurazione
-    void SetClockTime  (unsigned long ClockTime);   // periodo della Loop, serve ai ritardi
-    void SetDateTime   (uint16_t Year, uint8_t Month, uint8_t Day, uint8_t Hour, uint8_t Minute, uint8_t Second);
+    // Configuration
+    void SetClockTime  (unsigned long ClockTime);   // Loop period, used by the delays
 
-    // Configurazione del segnale di disponibilita'
+    // Availability signal configuration
     void SetAvailableDelay      (unsigned long Delay);
     void SetUnavailableDelay    (unsigned long Delay);
     void SetAvailableCallback   (EdgeCallback Callback);
     void SetUnavailableCallback (EdgeCallback Callback);
 
-    // Controllo runtime
+    // Runtime control
     void Enable      ();
     void Disable     ();
     bool IsEnabled   () const;
     bool IsAvailable () const;
+    bool IsTimeValid () const;   // the cache holds a valid time to use
 
-    // Metodi principali (non bloccanti: leggono la cache aggiornata dalla Loop)
+    // Stores the request: the Loop writes it at the next cycle. Rejected (with a
+    // WARNING) if the module is not available or the date is not valid.
+    void SetDateTime (uint16_t Year, uint8_t Month, uint8_t Day, uint8_t Hour, uint8_t Minute, uint8_t Second);
+
+    // Main methods (non-blocking: they read the cache updated by the Loop)
     DateTime      GetDateTime      ();
     String        GetFormattedTime (const String& Format = "%d/%m/%Y %H:%M:%S") override;
     unsigned long GetEpochTime     () override;
 
-    // Chiamato ciclicamente (task lento: transazione I2C e aggiornamento cache)
+    // Called cyclically (slow task: I2C transactions and cache update)
     void Loop ();
 
 private:
     DS3231_RtcHandler ();
 
-    bool _InitializeChip ();   // begin + gestione lostPower, con mutex
-    bool _ReadDateTime   ();   // lettura dell'ora, con mutex
+    bool _InitializeChip     ();   // begin + lostPower handling, with mutex
+    bool _ReadDateTime       ();   // time reading, with mutex
+    void _WriteRequestedTime ();   // carries out the pending SetDateTime, with mutex
 
     RTC_DS3231           _Rtc;
-    bool                 _Enabled      = false;
-    bool                 _Initialized  = false;
-    volatile uint32_t    _CachedEpoch  = 0;      // 0 = nessuna lettura valida
-    unsigned long        _ClockTime    = 100;    // ms
-    unsigned long        _ProbeTimer   = 0;      // ms al prossimo sondaggio
-    bool                 _LastProbeOk  = false;  // tenuto fra un sondaggio e l'altro
+    const uint8_t        _I2cAddress          = 0x68;   // fixed, not configurable by software
+    bool                 _Enabled             = false;
+    bool                 _Initialized         = false;
+    volatile uint32_t    _CachedEpoch         = 0;      // 0 = no valid reading
+    unsigned long        _ClockTime           = 100;    // ms
+    unsigned long        _AvailableDelay      = 250;    // ms, initial activation delay of the signal
+    unsigned long        _ProbeInterval       = 1000;   // ms between two probes while the module is absent
+    unsigned long        _ProbeTimer          = 0;      // ms to the next probe
+    bool                 _LastProbeOk         = false;  // kept between two probes
+    portMUX_TYPE         _RequestLock         = portMUX_INITIALIZER_UNLOCKED;
+    bool                 _DateTimeRequest     = false;  // pending SetDateTime
+    uint32_t             _RequestedEpoch      = 0;
     DigitalSignalHandler _PresenceSignal;
-    String               _LogName      = "RTC";
+    String               _LogName             = "RTC";
 };
 
 extern DS3231_RtcHandler& Rtc;

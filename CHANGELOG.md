@@ -19,6 +19,14 @@
   **il codice applicativo non cambia**: nel firmware Nixie si è spostata una sola riga, da
   `I2cBus.SetClockTime(...)` a `Rtc.SetClockTime(...)`.
 
+- **`DS3231_RtcHandler` 2.0.0 — `SetDateTime()` non tocca più il bus.** Deposita una richiesta
+  che la `Loop()` esegue al ciclo successivo, nello stesso task delle letture: tutto il traffico
+  verso il modulo passa da un solo punto e la funzione si può chiamare da qualunque task. Ritardo
+  massimo sull'ora scritta: un periodo della `Loop()`. La firma non cambia. Spariscono le
+  `#define` `DS3231_RTC_I2C_ADDRESS`, `DS3231_RTC_DEFAULT_AVAILABLE_DELAY` e
+  `DS3231_RTC_PROBE_INTERVAL`, diventate valori iniziali di membri privati: chi le usava fuori
+  dalla libreria non compila più (nel firmware Nixie nessuno).
+
 **Perché.** Dall'ESP-IDF 5.4 il core Arduino compila `esp32-hal-i2c-ng.c`, sul driver
 `i2c_master`: una scrittura a zero byte diventa `i2c_master_probe()` sull'handle del **bus**,
 ogni altra transazione passa da un handle di **dispositivo** creato per indirizzo. Il probe
@@ -31,6 +39,7 @@ escludono per costruzione — chi sonda non transa, chi transa non sonda — e i
 - **`System`**: `DecreaseTimer(Timer, ClockTime)`, il pattern dei timer per sottrazione in una
   funzione sola invece che riscritto in ogni libreria. Usata da `RV3032_RtcHandler` e dal
   template; le altre librerie si convertono quando le si tocca.
+- **`DS3231_RtcHandler`**: `IsTimeValid()`, per poter fare la stessa domanda ai due RTC.
 - **`I2cBusHandler`**: `GetWirePort()`, per i driver che transano con `Wire` direttamente invece
   che attraverso una libreria esterna.
 
