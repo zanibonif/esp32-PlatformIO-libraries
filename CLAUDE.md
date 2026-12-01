@@ -46,6 +46,8 @@ Ogni libreria ha un `README.md` nella propria cartella con alias globale, dipend
 
 Per i pattern di interazione tra librerie (ordine di init, WiFi come driver, catena NTP→RTC→Logger, struttura task) vedere **[INTERACTIONS.md](INTERACTIONS.md)**.
 
+In **[Templates/](Templates/)** ci sono i modelli di codice da copiare per scrivere una libreria nuova: a differenza delle convenzioni qui sotto, sono file già montati da rinominare e riempire. Il primo è `StateMachineHandler`, per gli handler che evolvono nel tempo (accensioni con tempo di salita, connessioni, sequenze, animazioni).
+
 ---
 
 ## Convenzioni di codice

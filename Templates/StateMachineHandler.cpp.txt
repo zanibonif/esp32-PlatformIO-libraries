@@ -1,0 +1,140 @@
+// Implementation of the template. The extension is .cpp.txt on purpose: the model
+// must not end up in the build, it is read and copied.
+
+#include "StateMachineHandler.h"
+#include <LoggerHandler.h>
+
+TemplateHandler& TemplateHandler::GetInstance ()
+{
+    static TemplateHandler Instance;
+    return Instance;
+}
+
+TemplateHandler& Template = TemplateHandler::GetInstance();
+
+TemplateHandler::TemplateHandler ()
+{
+    LOG(INFO, _LogName, "Instance created");
+}
+
+// --- Configuration ---
+
+void TemplateHandler::SetClockTime (unsigned long ClockTime)
+{
+    _ClockTime = ClockTime;
+}
+
+void TemplateHandler::SetStartTime (unsigned long StartTime)
+{
+    _StartTime = StartTime;
+}
+
+void TemplateHandler::SetStopTime (unsigned long StopTime)
+{
+    _StopTime = StopTime;
+}
+
+// --- Runtime control ---
+
+// Only the request is stored here: the Loop moves the state. Each command clears
+// the opposite one, so two contradicting orders never stay around and the last one
+// given always wins.
+void TemplateHandler::Start ()
+{
+    _StartRequest = true;
+    _StopRequest  = false;
+}
+
+void TemplateHandler::Stop ()
+{
+    _StopRequest  = true;
+    _StartRequest = false;
+}
+
+// --- State ---
+
+bool TemplateHandler::IsRunning () const
+{
+    return _State == TEMPLATE_RUNNING;
+}
+
+bool TemplateHandler::IsStopped () const
+{
+    return _State == TEMPLATE_STOPPED;
+}
+
+TemplateState TemplateHandler::GetState () const
+{
+    return _State;
+}
+
+const char* TemplateHandler::GetStateText () const
+{
+    const char* Text;
+    switch (_State) {
+        case TEMPLATE_STOPPED:  Text = "TEMPLATE_STOPPED";       break;
+        case TEMPLATE_STARTING: Text = "TEMPLATE_STARTING";      break;
+        case TEMPLATE_RUNNING:  Text = "TEMPLATE_RUNNING";       break;
+        case TEMPLATE_STOPPING: Text = "TEMPLATE_STOPPING";      break;
+        default:                Text = "TEMPLATE_UNKNOWN_STATE"; break;
+    }
+    return Text;
+}
+
+// --- Called cyclically ---
+
+void TemplateHandler::Loop ()
+{
+    DecreaseTimer(_Timer, _ClockTime);
+
+    switch (_State) {
+
+        // Stable states: the order that brought us here has been carried out, so
+        // it is cleared. The opposite one, if present, starts the machine again.
+        case TEMPLATE_STOPPED:
+            _StopRequest = false;
+            if (_StartRequest) {
+                // physical action on entering the transition
+                _Timer = _StartTime;
+                _State = TEMPLATE_STARTING;
+                LOG(INFO, _LogName, "Starting");
+            }
+            break;
+
+        // Transition: the action has already been done, here we only wait. The
+        // opposite command has precedence over the timer and interrupts the wait.
+        case TEMPLATE_STARTING:
+            if (_StopRequest) {
+                // opposite physical action
+                _Timer = _StopTime;
+                _State = TEMPLATE_STOPPING;
+                LOG(INFO, _LogName, "Stopping");
+            } else if (_Timer == ZERO_TIME) {
+                _State = TEMPLATE_RUNNING;
+                LOG(INFO, _LogName, "Running");
+            }
+            break;
+
+        case TEMPLATE_RUNNING:
+            _StartRequest = false;
+            if (_StopRequest) {
+                // physical action
+                _Timer = _StopTime;
+                _State = TEMPLATE_STOPPING;
+                LOG(INFO, _LogName, "Stopping");
+            }
+            break;
+
+        case TEMPLATE_STOPPING:
+            if (_StartRequest) {
+                // physical action
+                _Timer = _StartTime;
+                _State = TEMPLATE_STARTING;
+                LOG(INFO, _LogName, "Starting");
+            } else if (_Timer == ZERO_TIME) {
+                _State = TEMPLATE_STOPPED;
+                LOG(INFO, _LogName, "Stopped");
+            }
+            break;
+    }
+}

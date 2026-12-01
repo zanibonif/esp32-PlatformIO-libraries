@@ -1,0 +1,103 @@
+#pragma once
+
+// ===========================================================================
+//  TEMPLATE — state machine of the handlers in this project.
+//
+//  This is not a library: nobody includes it and nobody compiles it. It is the
+//  model to copy when writing a handler that evolves over time, so that all the
+//  state machines of the firmware read the same way.
+//
+//  THE RULES
+//
+//  1. ONLY the Loop writes the state. No public method touches _State: if
+//     anyone can change the state, nobody can tell who moved it and when. The
+//     constructor initializes it, the Loop moves it, full stop.
+//
+//  2. Public methods store REQUESTS. One per command, and each command clears
+//     the opposite one: two contradicting orders never stay pending, and the
+//     last one given always wins.
+//
+//  3. Requests are cleared in the STABLE STATES, as soon as they are read. A
+//     request is an order, not a pulse: it counts as carried out when the
+//     machine has arrived where it had to. If meanwhile no branch picks it up,
+//     it stays there and will be served instead of getting lost.
+//
+//  4. The TIMER is decreased by subtraction at the top of the Loop, by one
+//     period per cycle, with DecreaseTimer(), and stops at ZERO_TIME. No
+//     millis(): time is that of the task calling the Loop, and a Loop that is
+//     not called does not let time pass — which is exactly what we want.
+//
+//  5. Each case looks at the COMMAND first and then at the TIMER. The order of
+//     the ifs is the precedence: an opposite command interrupts a transition in
+//     progress instead of waiting for it to end.
+//
+//  6. The PHYSICAL ACTION (writing a GPIO, sending a command) is done when
+//     ENTERING the transition, not when completing it. The time spent in the
+//     transition state does not delay the action: it tells how long the change
+//     cannot yet be declared complete.
+//
+//  7. Commands are IDEMPOTENT by construction: a state with no branch for that
+//     request simply does nothing. No guards are needed.
+//
+//  8. GetStateText() has one case per state, the text is identical to the enum
+//     name, and the default returns ..._UNKNOWN_STATE. Like every function, it
+//     has a single return at the end: the cases assign a variable.
+//
+//  9. No #define for default values: they are the initial value of the members
+//     (_StartTime = 500). See "Define: il meno possibile" in CLAUDE.md.
+//
+//  The template uses a device that takes some time to switch on and off, but
+//  the scheme applies to anything that evolves: a connection, a configuration
+//  sequence, an animation.
+// ===========================================================================
+
+#include <Arduino.h>
+#include <System.h>   // ZERO_TIME, DecreaseTimer
+
+enum TemplateState {
+    TEMPLATE_STOPPED,
+    TEMPLATE_STARTING,
+    TEMPLATE_RUNNING,
+    TEMPLATE_STOPPING
+};
+
+class TemplateHandler {
+public:
+    static TemplateHandler& GetInstance ();
+    TemplateHandler (const TemplateHandler&)            = delete;
+    TemplateHandler& operator= (const TemplateHandler&) = delete;
+
+    // Configuration (setup)
+    void SetClockTime (unsigned long ClockTime);   // Loop period, ms
+    void SetStartTime (unsigned long StartTime);
+    void SetStopTime  (unsigned long StopTime);
+
+    // Runtime control: they store a request, they do not move the state
+    void Start ();
+    void Stop  ();
+
+    // State. IsRunning() and IsStopped() are not the opposite of each other:
+    // during the transitions both are false, and "not running" and "stopped"
+    // are different questions.
+    bool          IsRunning    () const;
+    bool          IsStopped    () const;
+    TemplateState GetState     () const;
+    const char*   GetStateText () const;
+
+    // Called cyclically
+    void Loop ();
+
+private:
+    TemplateHandler ();
+
+    TemplateState _State         = TEMPLATE_STOPPED;
+    volatile bool _StartRequest  = false;
+    volatile bool _StopRequest   = false;
+    unsigned long _ClockTime     = 10;    // ms
+    unsigned long _StartTime     = 500;   // ms, default: SetStartTime() changes it
+    unsigned long _StopTime      = 500;   // ms, default: SetStopTime() changes it
+    unsigned long _Timer         = ZERO_TIME;
+    const char*   _LogName       = "TemplateHandler";
+};
+
+extern TemplateHandler& Template;
