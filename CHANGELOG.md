@@ -36,6 +36,12 @@ escludono per costruzione — chi sonda non transa, chi transa non sonda — e i
 
 ### Aggiunto
 
+- **`RV3032_RtcHandler` 1.0.0 (nuova)** — RTC Micro Crystal RV-3032-C7. Stessa interfaccia e
+  stesso alias `Rtc` di `DS3231_RtcHandler`, più `IsTimeValid()`, `IsConfigured()`,
+  `GetHundredths()`, `GetTemperature()`, `GetStateText()`. Al rilevamento del chip verifica il
+  registro EEPROM PMU e lo scrive solo se diverso (di fabbrica lo switchover sulla batteria è
+  disabilitato). Con PORF/VLF l'ora è dichiarata non valida invece di essere inventata.
+  **Da validare a banco**, in particolare la sequenza di scrittura dell'EEPROM.
 - **`System`**: `DecreaseTimer(Timer, ClockTime)`, il pattern dei timer per sottrazione in una
   funzione sola invece che riscritto in ogni libreria. Usata da `RV3032_RtcHandler` e dal
   template; le altre librerie si convertono quando le si tocca.

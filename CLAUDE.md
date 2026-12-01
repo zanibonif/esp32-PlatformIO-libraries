@@ -25,6 +25,7 @@ versione, con i cambi di API da applicare ai progetti, stanno in `CHANGELOG.md`.
 | WifiHandler | ✅ omogenizzato 📄 — AP fallback integrato nella state machine |
 | DigitalSignalHandler | ✅ omogenizzato 📄 |
 | DS3231_RtcHandler | ✅ omogenizzato 📄 |
+| RV3032_RtcHandler | 🆕 prima versione, da validare a banco 📄 |
 | I2cBusHandler | ✅ omogenizzato 📄 |
 | AnalogInputHandler | ✅ omogenizzato 📄 |
 | CommandOtaHandler | ✅ omogenizzato 📄 |

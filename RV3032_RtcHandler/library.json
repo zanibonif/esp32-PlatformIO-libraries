@@ -1,0 +1,22 @@
+{
+  "name": "RV3032_RtcHandler",
+  "version": "1.0.0",
+  "description": "Singleton per l'RTC Micro Crystal RV-3032-C7 su ESP32: lettura in cache, configurazione EEPROM automatica (backup switchover), stessa interfaccia di DS3231_RtcHandler.",
+  "authors": [
+    {
+      "name": "Filippo Maria Zaniboni",
+      "email": "filippo.zaniboni.88@gmail.com"
+    }
+  ],
+  "frameworks": ["arduino"],
+  "platforms": ["espressif32"],
+  "dependencies": [
+    {
+      "name": "RTClib",
+      "version": "^2.1.4"
+    }
+  ],
+  "build": {
+    "srcFilter": ["+<*>"]
+  }
+}
