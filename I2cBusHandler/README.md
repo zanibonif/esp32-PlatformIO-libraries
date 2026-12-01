@@ -64,6 +64,12 @@ bool Present = I2cBus.Probe(0x68);   // prende il mutex da sola
 
 Nota: il probe dice che il dispositivo *c'è*, non che i dati sono validi — la validazione resta responsabilità del driver.
 
+Un driver che transa con `Wire` direttamente (senza una libreria esterna) prende la porta dal bus, così usa quella che la `Loop()` ha inizializzato. Le transazioni vanno racchiuse fra `TakeBus()` e `GiveBus()`:
+
+```cpp
+TwoWire& Port = I2cBus.GetWirePort();
+```
+
 ## Diagnostica
 
 ```cpp

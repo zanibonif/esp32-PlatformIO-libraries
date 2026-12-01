@@ -56,6 +56,9 @@ public:
     // non e' pronto o e' occupato.
     bool Scan (ScanFoundCallback OnFound, uint8_t* FoundCount = nullptr);
 
+    // Port the drivers transact on: the same one the Loop initialized
+    TwoWire& GetWirePort () const;
+
     // Diagnostica (sola lettura)
     uint8_t  GetSdaPin    () const;
     uint8_t  GetSclPin    () const;

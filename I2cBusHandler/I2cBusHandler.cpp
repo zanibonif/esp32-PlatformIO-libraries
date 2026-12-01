@@ -117,6 +117,11 @@ bool I2cBusHandler::Scan (ScanFoundCallback OnFound, uint8_t* FoundCount)
     return true;
 }
 
+TwoWire& I2cBusHandler::GetWirePort () const
+{
+    return *_WirePort;
+}
+
 // --- Diagnostica ---
 
 uint8_t I2cBusHandler::GetSdaPin () const

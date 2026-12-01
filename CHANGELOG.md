@@ -31,6 +31,9 @@ escludono per costruzione — chi sonda non transa, chi transa non sonda — e i
 - **`System`**: `DecreaseTimer(Timer, ClockTime)`, il pattern dei timer per sottrazione in una
   funzione sola invece che riscritto in ogni libreria. Usata da `RV3032_RtcHandler` e dal
   template; le altre librerie si convertono quando le si tocca.
+- **`I2cBusHandler`**: `GetWirePort()`, per i driver che transano con `Wire` direttamente invece
+  che attraverso una libreria esterna.
+
 - **`LoggerHandler` 1.1.0 — separatore di avvio nel log su file.** `EnableFileLog()` scrive
   `LOGGER_FILE_SEPARATOR` (60 trattini, override-abile da `build_flags`) come primissima riga
   del file, per distinguere i riavvii in un log che si accumula. Solo su file: su Serial e
