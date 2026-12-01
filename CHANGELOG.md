@@ -38,6 +38,15 @@ escludono per costruzione — chi sonda non transa, chi transa non sonda — e i
 - **`RadarHandler`** (libreria locale del progetto Nixie): dieci getter sui dati dell'ultimo
   frame — distanze e intensità del bersaglio in movimento e di quello fermo, stato in chiaro,
   versione firmware del sensore, conteggio frame.
+- **`System` 2.1.0 — `GetMaximumLedcResolution(FrequencyHz)` e `GetLedcTimerFrequency(Pin)`.**
+  Erano due funzioni statiche dentro `DRV8874MotorHandler`, copiate tali e quali nel
+  `NixieDriverHandler` del progetto Nixie quando è arrivato il dimming dei tubi: due copie
+  identiche, e con il soft-start dell'alta tensione sarebbero diventate tre. Ora stanno in
+  `System`, che è la libreria dei servizi comuni, e portano con sé le due lezioni imparate a
+  banco — un bit sotto la larghezza del timer del SoC (alla larghezza piena il duty "sempre
+  acceso" torna a zero e il carico si spegne al 100 %), e la frequenza effettiva letta da
+  `ledc_get_freq()` invece di `ledcReadFreq()`, che a duty zero risponde zero.
+  `DRV8874MotorHandler` passa a 2.0.1: nessun cambio di API, usa le funzioni condivise.
 
 ## 2.0.0_rc1 — 11/11/2026
 

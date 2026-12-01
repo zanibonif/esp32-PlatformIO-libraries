@@ -1,5 +1,7 @@
 ﻿#include "System.h"
 #include <LoggerHandler.h>
+#include <driver/ledc.h>
+#include <esp32-hal-periman.h>
 
 String GetLibrariesVersion () {
     return String(LIBRARIES_VERSION_1) + "." + String(LIBRARIES_VERSION_2) + "." + String(LIBRARIES_VERSION_3);
@@ -82,6 +84,29 @@ void SetSystemTime (DateTimeProvider& Provider) {
     struct timeval Tv = { .tv_sec = Epoch, .tv_usec = 0 };
     settimeofday(&Tv, nullptr);
     LOG(INFO, "SetSystemTime", "System time impostato: " + String((unsigned long)Epoch));
+}
+
+// --- Timer LEDC (PWM) ---
+
+uint8_t GetMaximumLedcResolution (unsigned int FrequencyHz) {
+    if (FrequencyHz == 0) return 0;
+
+    unsigned int ClockHz = getApbFrequency();
+#ifdef SOC_LEDC_SUPPORT_XTAL_CLOCK
+    // Il core Arduino 3.x usa il clock XTAL dove il SoC lo supporta (sul C3 sono
+    // 40 MHz), altrimenti l'APB: il conto va fatto sul clock che sara' in uso.
+    if (ledcGetClockSource() == LEDC_USE_XTAL_CLK) ClockHz = getXtalFrequencyMhz() * 1000000UL;
+#endif
+
+    unsigned int Bits = ledc_find_suitable_duty_resolution(ClockHz, FrequencyHz);
+    if (Bits > (SOC_LEDC_TIMER_BIT_WIDTH - 1)) Bits = SOC_LEDC_TIMER_BIT_WIDTH - 1;
+    return (uint8_t)Bits;
+}
+
+unsigned int GetLedcTimerFrequency (uint8_t Pin) {
+    ledc_channel_handle_t* Bus = (ledc_channel_handle_t*)perimanGetPinBus(Pin, ESP32_BUS_TYPE_LEDC);
+    if (Bus == nullptr) return 0;
+    return ledc_get_freq((ledc_mode_t)(Bus->channel / SOC_LEDC_CHANNEL_NUM), (ledc_timer_t)Bus->timer_num);
 }
 
 // --- Safe arithmetic ---

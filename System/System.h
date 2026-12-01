@@ -35,6 +35,30 @@ unsigned long long GetUptimeUs ();
 unsigned long long GetUptimeS ();
 
 // ----------------------------
+//    Timer LEDC (PWM)
+// ----------------------------
+
+// Risoluzione massima realizzabile alla frequenza data: quella per cui il timer
+// LEDC conta ancora 2^bit passi del proprio clock in un periodo. Ritorna 0 se la
+// frequenza e' troppo alta per qualunque risoluzione.
+//
+// Il valore e' un bit sotto la larghezza del timer del SoC, e non e' prudenza
+// teorica: alla larghezza piena il duty "sempre acceso" (2^bit) non sta nel
+// registro e torna a zero, cioe' il carico si spegne proprio al 100 %. Verificato
+// a banco sul driver del motore, dove la pompa si fermava durante le rampe.
+uint8_t      GetMaximumLedcResolution (unsigned int FrequencyHz);
+
+// Frequenza effettiva del timer a cui e' collegato il pin, 0 se il pin non e'
+// collegato a nessun canale LEDC. Serve a verificare che il canale sia stato
+// configurato come richiesto: il core sceglie il timer in base alla coppia
+// frequenza/risoluzione, e una frequenza diversa da quella chiesta puo' venire da
+// un timer condiviso con qualcun altro.
+//
+// Non si usa ledcReadFreq() del core perche' ritorna 0 quando il duty e' 0 (la
+// deduce da ledcRead), cioe' a carico fermo — che e' quando la verifica serve.
+unsigned int GetLedcTimerFrequency (uint8_t Pin);
+
+// ----------------------------
 //    Safe arithmetic
 // ----------------------------
 

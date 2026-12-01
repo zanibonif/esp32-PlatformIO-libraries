@@ -1,35 +1,7 @@
 #include "DRV8874MotorHandler.h"
 #include <LoggerHandler.h>
 #include <math.h>
-#include <driver/ledc.h>
-#include <esp32-hal-periman.h>
-
-// Risoluzione PWM massima realizzabile a FreqHz: e' quella per cui il timer LEDC conta ancora
-// 2^bit passi del proprio clock in un periodo, cioe' floor(log2(clock / freq)), limitata dalla
-// larghezza del timer del SoC. Il core Arduino 3.x usa il clock XTAL dove il SoC lo supporta
-// (C3: 40 MHz), altrimenti APB. Ritorna 0 se la frequenza e' troppo alta per qualsiasi risoluzione.
-static int MaxLedcResolution (unsigned int FreqHz) {
-    if (FreqHz == 0) return 0;
-    unsigned int ClockHz = getApbFrequency();
-#ifdef SOC_LEDC_SUPPORT_XTAL_CLOCK
-    if (ledcGetClockSource() == LEDC_USE_XTAL_CLK) ClockHz = getXtalFrequencyMhz() * 1000000UL;
-#endif
-    unsigned int Bits = ledc_find_suitable_duty_resolution(ClockHz, FreqHz);
-    // Un bit sotto la larghezza del timer: alla larghezza piena il duty "sempre acceso" (2^bit)
-    // non sta nel registro e torna a zero. Verificato a banco: a 14 bit sul C3 la pompa andava
-    // solo durante le rampe e si spegneva al 100 %.
-    if (Bits > (SOC_LEDC_TIMER_BIT_WIDTH - 1)) Bits = SOC_LEDC_TIMER_BIT_WIDTH - 1;
-    return (int)Bits;
-}
-
-// Frequenza effettiva del timer LEDC a cui e' collegato il pin, 0 se il pin non e' collegato.
-// Non si usa ledcReadFreq() del core perche' ritorna 0 quando il duty e' 0 (lo deduce da
-// ledcRead), cioe' proprio a carico fermo, che e' quando la si verifica.
-static unsigned int ReadLedcTimerFrequency (int Pin) {
-    ledc_channel_handle_t* Bus = (ledc_channel_handle_t*)perimanGetPinBus(Pin, ESP32_BUS_TYPE_LEDC);
-    if (Bus == nullptr) return 0;
-    return ledc_get_freq((ledc_mode_t)(Bus->channel / SOC_LEDC_CHANNEL_NUM), (ledc_timer_t)Bus->timer_num);
-}
+#include <System.h>
 
 // --- Configurazione ---
 
@@ -49,7 +21,7 @@ void DRV8874MotorHandler::SetControlPins (int EnablePin, int DirectionPin) {
 
 void DRV8874MotorHandler::SetPwm (unsigned int FreqHz) {
     _PwmFreq       = FreqHz;
-    _PwmResolution = MaxLedcResolution(FreqHz);
+    _PwmResolution = GetMaximumLedcResolution(FreqHz);
     _PwmConfigured = true;
     _HwReady = false;
     if (_PwmResolution > 0) {
@@ -159,7 +131,7 @@ bool  DRV8874MotorHandler::IsMotorStalled () const                     { return 
 bool  DRV8874MotorHandler::IsDriveEnabled () const                     { return (_State != DRIVE_DISABLED); }
 bool  DRV8874MotorHandler::IsMotorRunning () const                     { return (_State == MOTOR_RUNNING); }
 bool  DRV8874MotorHandler::IsStallDetectionEnabled () const            { return _StallDetectionEnabled; }
-unsigned int DRV8874MotorHandler::GetPwmFrequency () const             { return _PwmReady ? ReadLedcTimerFrequency(_EnablePin) : 0; }
+unsigned int DRV8874MotorHandler::GetPwmFrequency () const             { return _PwmReady ? GetLedcTimerFrequency(_EnablePin) : 0; }
 int   DRV8874MotorHandler::GetPwmResolution () const                   { return _PwmResolution; }
 
 // --- Macchina a stati ---
@@ -301,7 +273,7 @@ void DRV8874MotorHandler::_InitPwm () {
 
     // Il core sceglie il timer in base alla coppia (frequenza, risoluzione): una frequenza
     // effettiva diversa puo' venire solo da un timer condiviso o da un errore di configurazione.
-    unsigned int ActualFrequency = ReadLedcTimerFrequency(_EnablePin);
+    unsigned int ActualFrequency = GetLedcTimerFrequency(_EnablePin);
     if ((ActualFrequency == 0) || (abs((int)ActualFrequency - (int)_PwmFreq) > (int)(_PwmFreq / 20))) {   // tolleranza 5 %
         _DisablePwm("LEDC: frequenza effettiva " + String(ActualFrequency) + " Hz invece di " + String(_PwmFreq) + " Hz");
         return;
